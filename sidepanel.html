@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Page Summarizer</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      height: 100%;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #f8f9fa;
+      color: #1a1a2e;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── Header ── */
+    .header {
+      background: var(--header-bg, linear-gradient(135deg, #667eea 0%, #764ba2 100%));
+      color: white;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+      transition: background 0.3s;
+    }
+
+    .header-icon { font-size: 22px; }
+    .header-title { font-size: 15px; font-weight: 700; letter-spacing: 0.3px; }
+    .header-sub { font-size: 11px; opacity: 0.8; margin-top: 2px; }
+
+    /* ── Tab nav ── */
+    .tab-nav {
+      display: flex;
+      background: white;
+      border-bottom: 1px solid #e8e8e8;
+      flex-shrink: 0;
+    }
+
+    .tab-btn {
+      flex: 1;
+      border: none;
+      background: transparent;
+      padding: 11px 0;
+      font-size: 13px;
+      font-weight: 600;
+      color: #aaa;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      transition: all 0.2s;
+    }
+
+    .tab-btn.active {
+      color: var(--accent, #667eea);
+      border-bottom-color: var(--accent, #667eea);
+    }
+
+    /* ── Tab contents ── */
+    .tab-content {
+      flex: 1;
+      min-height: 0;
+      display: none;
+    }
+
+    /* 要約タブ: スクロール可能な縦並び */
+    #summaryTab.active {
+      display: block;
+      overflow-y: auto;
+      padding: 14px 16px;
+    }
+
+    /* チャットタブ: 固定下入力 */
+    #chatTab.active {
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ── Context bar (chat tab top) ── */
+    .chat-context-bar {
+      padding: 7px 12px;
+      background: white;
+      border-bottom: 1px solid #e8e8e8;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-shrink: 0;
+    }
+
+    .context-icon { font-size: 13px; flex-shrink: 0; }
+
+    .context-title {
+      flex: 1;
+      font-size: 11px;
+      color: #555;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
+    .context-title.loading { color: #bbb; font-style: italic; }
+
+    .provider-mini-badge {
+      font-size: 10px;
+      padding: 2px 7px;
+      border-radius: 8px;
+      color: white;
+      font-weight: 600;
+      flex-shrink: 0;
+      background: var(--accent-gradient, linear-gradient(135deg, #667eea, #764ba2));
+    }
+
+    .icon-btn {
+      background: none;
+      border: none;
+      cursor: pointer;
+      padding: 4px;
+      border-radius: 6px;
+      font-size: 13px;
+      color: #999;
+      flex-shrink: 0;
+      transition: background 0.15s;
+      line-height: 1;
+    }
+
+    .icon-btn:hover { background: #f0f0f0; }
+
+    /* ── Chat messages ── */
+    .chat-messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 12px 8px;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* Empty / loading state */
+    .chat-empty {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      color: #ccc;
+      font-size: 13px;
+      gap: 8px;
+    }
+
+    .chat-empty-icon { font-size: 32px; }
+
+    /* ── Message bubbles ── */
+    .msg {
+      display: flex;
+      gap: 7px;
+      max-width: 100%;
+    }
+
+    .msg-ai  { align-items: flex-start; }
+    .msg-user { flex-direction: row-reverse; align-items: flex-start; }
+
+    .msg-avatar {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      flex-shrink: 0;
+      margin-top: 2px;
+      background: var(--accent-gradient, linear-gradient(135deg, #667eea, #764ba2));
+    }
+
+    .msg-bubble {
+      padding: 9px 12px;
+      border-radius: 14px;
+      font-size: 13px;
+      line-height: 1.65;
+      max-width: calc(100% - 36px);
+      word-break: break-word;
+      white-space: pre-wrap;
+    }
+
+    .msg-ai .msg-bubble {
+      background: white;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+      border-top-left-radius: 4px;
+    }
+
+    .msg-user .msg-bubble {
+      background: var(--accent-gradient, linear-gradient(135deg, #667eea, #764ba2));
+      color: white;
+      border-top-right-radius: 4px;
+    }
+
+    /* ストリーミング中のカーソル点滅 */
+    .msg-bubble.streaming::after {
+      content: "▊";
+      animation: blink 1s step-end infinite;
+    }
+
+    @keyframes blink { 50% { opacity: 0; } }
+
+    /* ── 提案ボタン群 ── */
+    .suggestions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding-left: 33px;
+    }
+
+    .suggestion-pill {
+      border: 1.5px solid var(--accent, #667eea);
+      color: var(--accent, #667eea);
+      background: transparent;
+      border-radius: 16px;
+      padding: 5px 12px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.15s;
+      font-family: inherit;
+    }
+
+    .suggestion-pill:hover {
+      background: var(--accent, #667eea);
+      color: white;
+    }
+
+    /* エラーバブル */
+    .msg-error {
+      background: #fff5f5;
+      border: 1.5px solid #fed7d7;
+      border-radius: 10px;
+      padding: 9px 12px;
+      font-size: 12px;
+      color: #c53030;
+    }
+
+    /* ── Chat input bar ── */
+    .chat-input-bar {
+      flex-shrink: 0;
+      padding: 10px 12px;
+      background: white;
+      border-top: 1px solid #e8e8e8;
+    }
+
+    .input-wrap {
+      display: flex;
+      align-items: flex-end;
+      gap: 8px;
+      background: #f8f9fa;
+      border: 1.5px solid #e0e0e0;
+      border-radius: 12px;
+      padding: 8px 8px 8px 12px;
+      transition: border-color 0.2s, background 0.2s;
+    }
+
+    .input-wrap:focus-within {
+      border-color: var(--accent, #667eea);
+      background: white;
+    }
+
+    .chat-textarea {
+      flex: 1;
+      border: none;
+      background: transparent;
+      font-family: inherit;
+      font-size: 13px;
+      line-height: 1.5;
+      resize: none;
+      outline: none;
+      color: #1a1a2e;
+      max-height: 100px;
+      min-height: 20px;
+    }
+
+    .chat-textarea::placeholder { color: #bbb; }
+
+    .send-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      border: none;
+      background: var(--accent-gradient, linear-gradient(135deg, #667eea, #764ba2));
+      color: white;
+      font-size: 15px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      transition: opacity 0.2s;
+    }
+
+    .send-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    .send-btn:not(:disabled):hover { opacity: 0.85; }
+
+    /* ═══════════════════════════════════════════════
+       要約タブ (既存スタイル)
+    ═══════════════════════════════════════════════ */
+    .provider-toggle {
+      display: flex;
+      background: white;
+      border-radius: 10px;
+      padding: 4px;
+      margin-bottom: 14px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+      gap: 4px;
+    }
+
+    .provider-btn {
+      flex: 1;
+      border: none;
+      border-radius: 7px;
+      padding: 9px 0;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      background: transparent;
+      color: #888;
+      transition: all 0.2s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .provider-btn.active { color: white; }
+    .provider-btn[data-p="claude"].active  { background: linear-gradient(135deg, #667eea, #764ba2); }
+    .provider-btn[data-p="openai"].active  { background: linear-gradient(135deg, #10a37f, #0d8a6b); }
+
+    .api-section {
+      background: white;
+      border-radius: 10px;
+      padding: 14px;
+      margin-bottom: 14px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+    }
+
+    .api-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: #666;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 8px;
+    }
+
+    .api-row { display: flex; gap: 8px; }
+
+    .api-input {
+      flex: 1;
+      border: 1.5px solid #e0e0e0;
+      border-radius: 7px;
+      padding: 8px 10px;
+      font-size: 12px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    .api-input:focus { border-color: var(--accent, #667eea); }
+
+    .api-save-btn {
+      background: var(--accent, #667eea);
+      color: white;
+      border: none;
+      border-radius: 7px;
+      padding: 8px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: opacity 0.2s;
+    }
+
+    .api-save-btn:hover { opacity: 0.85; }
+
+    .api-status { font-size: 11px; margin-top: 6px; min-height: 16px; }
+    .api-status.ok { color: #2ecc71; }
+    .api-status.ng { color: #e74c3c; }
+
+    .model-badge {
+      display: inline-block;
+      font-size: 10px;
+      background: #f0f0f0;
+      color: #666;
+      border-radius: 4px;
+      padding: 2px 6px;
+      margin-top: 6px;
+    }
+
+    .summarize-btn {
+      width: 100%;
+      background: var(--accent-gradient, linear-gradient(135deg, #667eea 0%, #764ba2 100%));
+      color: white;
+      border: none;
+      border-radius: 10px;
+      padding: 13px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: opacity 0.2s, transform 0.1s;
+      margin-bottom: 14px;
+    }
+
+    .summarize-btn:hover { opacity: 0.92; }
+    .summarize-btn:active { transform: scale(0.98); }
+    .summarize-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .result-card {
+      background: white;
+      border-radius: 10px;
+      padding: 14px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.08);
+      display: none;
+    }
+
+    .result-card.visible { display: block; }
+
+    .result-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+
+    .result-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--accent, #667eea);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .result-provider-badge {
+      font-size: 10px;
+      padding: 2px 8px;
+      border-radius: 10px;
+      color: white;
+      font-weight: 600;
+    }
+
+    .page-title {
+      font-size: 12px;
+      color: #555;
+      margin-bottom: 12px;
+      line-height: 1.4;
+      padding-bottom: 10px;
+      border-bottom: 1px solid #f0f0f0;
+      word-break: break-all;
+    }
+
+    .summary-lines { list-style: none; }
+
+    .summary-line {
+      display: flex;
+      gap: 8px;
+      padding: 8px 0;
+      font-size: 13px;
+      line-height: 1.6;
+      border-bottom: 1px solid #f5f5f5;
+    }
+
+    .summary-line:last-child { border-bottom: none; }
+
+    .line-dot {
+      width: 20px;
+      height: 20px;
+      background: var(--accent-gradient, linear-gradient(135deg, #667eea, #764ba2));
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: white;
+      font-size: 10px;
+      font-weight: 700;
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .loading {
+      display: none;
+      text-align: center;
+      padding: 24px 0;
+    }
+
+    .loading.visible { display: block; }
+
+    .spinner {
+      width: 36px;
+      height: 36px;
+      border: 3px solid #e0e0e0;
+      border-top-color: var(--accent, #667eea);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      margin: 0 auto 10px;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .loading-text { font-size: 12px; color: #888; }
+
+    .error-card {
+      background: #fff5f5;
+      border: 1.5px solid #fed7d7;
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 12px;
+      color: #c53030;
+      display: none;
+      margin-bottom: 14px;
+    }
+
+    .error-card.visible { display: block; }
+  </style>
+</head>
+<body>
+
+  <!-- Header -->
+  <div class="header" id="header">
+    <div class="header-icon">✨</div>
+    <div>
+      <div class="header-title">AI Page Summarizer</div>
+      <div class="header-sub" id="headerSub">Claude で要約 / チャット</div>
+    </div>
+  </div>
+
+  <!-- Tab nav -->
+  <nav class="tab-nav">
+    <button class="tab-btn active" data-tab="summary">📝 要約</button>
+    <button class="tab-btn"        data-tab="chat"   >💬 チャット</button>
+  </nav>
+
+  <!-- ═══ 要約タブ ═══ -->
+  <div class="tab-content active" id="summaryTab">
+    <div class="provider-toggle">
+      <button class="provider-btn active" data-p="claude" id="btnClaude">
+        <span>🤖</span><span>Claude</span>
+      </button>
+      <button class="provider-btn" data-p="openai" id="btnOpenAI">
+        <span>🟢</span><span>OpenAI</span>
+      </button>
+    </div>
+
+    <div class="api-section">
+      <div class="api-label" id="apiLabel">🔑 Anthropic APIキー</div>
+      <div class="api-row">
+        <input type="password" class="api-input" id="apiKeyInput" placeholder="sk-ant-..." />
+        <button class="api-save-btn" id="saveKeyBtn">保存</button>
+      </div>
+      <div class="api-status" id="apiStatus"></div>
+      <div class="model-badge" id="modelBadge">claude-haiku-4-5</div>
+    </div>
+
+    <button class="summarize-btn" id="summarizeBtn">
+      <span>⚡</span><span>このページを要約する</span>
+    </button>
+
+    <div class="error-card" id="errorCard"></div>
+
+    <div class="loading" id="loading">
+      <div class="spinner"></div>
+      <div class="loading-text" id="loadingText">AIが読み込み中...</div>
+    </div>
+
+    <div class="result-card" id="resultCard">
+      <div class="result-header">
+        <div class="result-title">📄 要約結果</div>
+        <div class="result-provider-badge" id="resultBadge">Claude</div>
+      </div>
+      <div class="page-title" id="pageTitle"></div>
+      <ul class="summary-lines" id="summaryLines"></ul>
+    </div>
+  </div>
+
+  <!-- ═══ チャットタブ ═══ -->
+  <div class="tab-content" id="chatTab">
+
+    <!-- コンテキストバー -->
+    <div class="chat-context-bar">
+      <span class="context-icon">📄</span>
+      <span class="context-title loading" id="contextTitle">ページを読み込んでいます...</span>
+      <span class="provider-mini-badge" id="providerMiniBadge">Claude</span>
+      <button class="icon-btn" id="reloadContextBtn" title="ページを再読み込み">🔄</button>
+      <button class="icon-btn" id="clearChatBtn"     title="チャット履歴を削除">🗑</button>
+    </div>
+
+    <!-- メッセージ一覧 -->
+    <div class="chat-messages" id="chatMessages">
+      <div class="chat-empty" id="chatEmpty">
+        <div class="chat-empty-icon">💬</div>
+        <div>読み込み中...</div>
+      </div>
+    </div>
+
+    <!-- 入力バー -->
+    <div class="chat-input-bar">
+      <div class="input-wrap">
+        <textarea
+          class="chat-textarea"
+          id="chatInput"
+          placeholder="このページについて質問する..."
+          rows="1"
+        ></textarea>
+        <button class="send-btn" id="sendBtn" disabled>↑</button>
+      </div>
+    </div>
+
+  </div>
+
+  <script src="sidepanel.js"></script>
+</body>
+</html>

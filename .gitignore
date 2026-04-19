@@ -1,0 +1,12 @@
+# Claude Code のローカル設定（個人環境依存）
+.claude/
+
+# デモ動画（容量が大きいため除外）
+demo/*.mov
+
+# macOS
+.DS_Store
+
+# エディタ
+.vscode/
+*.swp
