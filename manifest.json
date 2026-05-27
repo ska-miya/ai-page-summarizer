@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AI Page Summarizer",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "今見ているページをAIが3行で要約します",
   "permissions": [
     "sidePanel",
@@ -22,13 +22,6 @@
   "side_panel": {
     "default_path": "sidepanel.html"
   },
-  "content_scripts": [
-    {
-      "matches": ["<all_urls>"],
-      "js": ["content.js"],
-      "run_at": "document_idle"
-    }
-  ],
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
